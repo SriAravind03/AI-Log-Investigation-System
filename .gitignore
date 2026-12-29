@@ -10,3 +10,12 @@ uploads/
 database.db
 *.db
 ai_log_report.csv
+*.db-*
+*.sqlite*
+*.evtx
+*.log
+investigation-*.csv
+investigation-*.json
+.ruff_cache/
+.pytest_cache/
+.coverage

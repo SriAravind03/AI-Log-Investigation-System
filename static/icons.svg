@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v1M3 9h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3.5 5v6q0 7 8.5 11 8.5-4 8.5-11V5zM8.5 12l2.5 2.5 5-5"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><path d="M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3M12 14v3"/></symbol>
+  <symbol id="file" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h5"/></symbol>
+  <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3M6 9l6-6 6 6M4 15v5h16v-5"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v13m-6-6 6 6 6-6M4 15v5h16v-5"/></symbol>
+  <symbol id="alert" viewBox="0 0 24 24"><path d="M11 4a1.2 1.2 0 0 1 2 0l9 15a1.2 1.2 0 0 1-1 2H3a1.2 1.2 0 0 1-1-2zM12 10v4m0 3v.2"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12m-12 0L18 6"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+  <symbol id="trash" viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3m-9 0 1 15h10l1-15m-8 4v7m4-7v7"/></symbol>
+  <symbol id="beaker" viewBox="0 0 24 24"><path d="M8 3h8m-6 0v7L4 19q-1 2 1.5 2h13Q21 21 20 19l-6-9V3M8 14h8"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><path d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5"/></symbol>
+  <symbol id="spark" viewBox="0 0 24 24"><path d="M10 4Q11 12 18 13 11 14 10 22 9 14 2 13 9 12 10 4ZM19 2v6m-3-3h6"/></symbol>
+</svg>

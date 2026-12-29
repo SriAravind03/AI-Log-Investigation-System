@@ -1,0 +1,35 @@
+{% macro icon(name, size=18) -%}
+<svg class="icon" width="{{ size }}" height="{{ size }}" aria-hidden="true"><use href="{{url_for('static',filename='icons.svg')}}#{{ name }}"/></svg>
+{%- endmacro %}
+{% macro token() -%}
+<input type="hidden" name="csrf" value="{{ session.csrf }}">
+{%- endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block title %}Investigations{% endblock %} · AI Log Investigation System</title>
+  <link rel="icon" href="{{ url_for('static',filename='mark.svg') }}">
+  <link href="{{ url_for('static',filename='app.css') }}" rel="stylesheet">
+  <script defer src="{{ url_for('static',filename='app.js') }}"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap nav">
+      <a class="brand" href="/"><img src="/static/mark.svg" alt="" width="34" height="36">LogLens</a>
+      <nav aria-label="Workspace">
+        <a href="/" {% if request.endpoint!='rules' %}aria-current="page"{% endif %}>{{ icon("folder") }}Investigations</a>
+        <a href="/rules" {% if request.endpoint=='rules' %}aria-current="page"{% endif %}>{{ icon("shield") }}Detection rules</a>
+      </nav>
+      <span class="local"><i></i>Local workspace</span>
+    </div>
+  </header>
+  <main class="wrap">
+    {% for msg in get_flashed_messages() %}<p class="notice" role="status">{{ msg }}</p>{% endfor %}
+    {% if error %}<p class="notice error" role="alert">{{ icon('alert') }}{{ error }}</p>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="wrap"><span>AI Log Investigation System</span><span>{{icon('lock',14)}}Processed locally</span></footer>
+</body>
+</html>

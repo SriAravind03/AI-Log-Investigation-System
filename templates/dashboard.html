@@ -1,69 +1,148 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dashboard - AI Log Investigation System</title>
-  <style>
-    body { font-family: Arial, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 24px; }
-    h1 { margin-top: 0; }
-    .bar { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
-    .btn { background: #38bdf8; color: #0f172a; padding: 8px 16px; border-radius: 6px; font-weight: bold; text-decoration: none; }
-    .stats { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
-    .stat { background: #1e293b; padding: 12px 20px; border-radius: 8px; }
-    .stat b { display: block; font-size: 22px; }
-    .wrap { overflow-x: auto; }
-    table { border-collapse: collapse; width: 100%; font-size: 13px; background: #1e293b; }
-    th, td { padding: 8px 10px; border-bottom: 1px solid #334155; text-align: left; vertical-align: top; }
-    th { background: #334155; position: sticky; top: 0; }
-    td.event { max-width: 420px; word-break: break-all; }
-    .sev { padding: 2px 8px; border-radius: 10px; font-weight: bold; font-size: 12px; }
-    .Critical { background: #dc2626; color: #fff; }
-    .High { background: #f97316; color: #fff; }
-    .Medium { background: #eab308; color: #111; }
-    .Low { background: #22c55e; color: #111; }
-  </style>
-</head>
-<body>
-  <h1>Log Investigation Dashboard</h1>
-  <div class="bar">
-    <a class="btn" href="/">Upload more logs</a>
-    <a class="btn" href="/export">Export CSV report</a>
+{% extends "base.html" %}
+{% block title %}{{ case.title }}{% endblock %}
+{% block content %}
+<a class="back" href="/">{{ icon("back",15) }}Investigations</a>
+<div class="page-title case-title">
+  <div>
+    <div class="inline"><h1>{{ case.title }}</h1>{% if case.sample %}<span class="tag">Sample</span>{% endif %}</div>
+    <p>{% if case.created %}Imported {{case.created}} UTC <span class="sep">·</span> {% endif %}Isolation Forest <strong>{{ case.model }}</strong></p>
   </div>
-
-  <div class="stats">
-    <div class="stat"><b>{{ logs|length }}</b>Total events</div>
-    <div class="stat"><b>{{ logs|selectattr('anomaly', 'equalto', 1)|list|length }}</b>Anomalies</div>
-    <div class="stat"><b>{{ logs|selectattr('severity', 'equalto', 'Critical')|list|length }}</b>Critical</div>
-    <div class="stat"><b>{{ logs|selectattr('severity', 'equalto', 'High')|list|length }}</b>High</div>
+  <div class="actions">
+    <details class="menu"><summary class="button">{{ icon("download") }} Export {{ icon('down',15) }}</summary>
+      <div class="menu-items"><small>{{ total }} matching events</small>
+        <a href="{{link('export',format='csv')}}">Download CSV</a>
+        <a href="{{link('export',format='json')}}">Download JSON</a>
+      </div>
+    </details>
+    <a class="button primary" href="/">{{ icon("plus") }}New investigation</a>
   </div>
-
-  <div class="wrap">
+</div>
+<div class="charts">
+  <section class="panel activity">
+    <div class="section-title">
+      <h2>Event activity</h2><small>{{"{:,}".format(stats.dated)}} timed events · UTC</small>
+    </div>
+    {% if stats.dated %}
+      <div class="plot">
+        <div class="ticks"><span>{{stats.peak}}</span><span>{{stats.peak//2}}</span><span>0</span></div>
+        <div class="chart-body">
+          <svg viewBox="0 0 360 100" preserveAspectRatio="none" role="img" aria-label="Event volume over time, stacked by severity">
+            {% for x,blocks,ts,n in stats.bars %}
+            <g><title>{{ ts }} UTC · {{n}} events</title>
+              {% for name,y,height in blocks %}
+                <rect x="{{x+1}}" width="8" y="{{y}}" height="{{height}}" class="fill {{name}}" />
+              {% endfor %}
+            </g>
+            {% endfor %}
+          </svg>
+          <div class="axis">{% for t in stats.labels %}<span>{{t}}</span>{% endfor %}</div>
+        </div>
+      </div>
+    {% else %}<div class="empty">No recognized timestamps in this investigation.</div>{% endif %}
+  </section>
+  <section class="panel breakdown">
+    <h2>Severity breakdown</h2>
+    <div class="distribution">
+      <div class="ring">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          {% for name,count,percent,offset in stats.segments if count %}
+          <circle class="{{name}}" cx="60" cy="60" r="51" pathLength="100" stroke-dasharray="{{percent}} 100" stroke-dashoffset="-{{offset}}" />
+          {% endfor %}
+        </svg>
+        <div><b>{{"{:,}".format(stats.total)}}</b><small>Events</small></div>
+      </div>
+      <div class="legend">
+        {% for name,count,percent,offset in stats.segments %}
+        <a href="{{url_for('dashboard',case=case.id,severity=name,_anchor='events')}}" class="{{name}}"><i></i>{{name}}<b>{{"{:,}".format(count)}}</b></a>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+</div>
+<section class="panel evidence" id="events">
+  <div class="section-title">
+    <div class="inline"><h2>Events <span class="count">{{"{:,}".format(total)}}</span></h2></div>
+    <div class="quick">
+      <a href="{{link(alerts='' if args.alerts else '1',_anchor='events')}}" class="chip {{'active' if args.alerts}}">{{icon('alert',15)}}High &amp; critical <b>{{stats.alerts}}</b></a>
+      {% if case.model=='Scored' %}<a href="{{link(outliers='' if args.outliers else '1',_anchor='events')}}" class="chip {{'active' if args.outliers}}">{{icon('spark',15)}}Model outliers <b>{{stats.outliers}}</b></a>{% endif %}
+    </div>
+  </div>
+  <form action="/dashboard#events" class="tools">
+    <input type="hidden" name="case" value="{{case.id}}">
+    {% for key in ['ip','user','alerts','outliers'] if args[key] %}<input type="hidden" name="{{key}}" value="{{args[key]}}">{% endfor %}
+    <label class="search">{{icon('search',17)}}<input name="q" type="search" value="{{args.q}}" placeholder="Search IP, user, or message" maxlength="255" aria-label="Search events"></label>
+    {% for key,label,options in [('severity','All severities',levels),('detection','All detections',stats.detections),('filename','All files',stats.files)] if key!='filename' or options|length>1 %}
+    <select name="{{key}}" aria-label="{{key|capitalize}}">
+      <option value="">{{label}}</option>
+      {% for value in options %}<option {% if args[key]==value %}selected{% endif %}>{{value}}</option>{% endfor %}
+    </select>
+    {% endfor %}
+    <select name="sort" aria-label="Sort order">
+      {% for key,name in [('risk','Highest risk'),('latest','Newest first'),('earliest','Oldest first'),('original','File order')] %}
+      <option value="{{key}}" {% if args.sort==key %}selected{% endif %}>{{name}}</option>
+      {% endfor %}
+    </select>
+    <button class="button apply">Apply</button>
+    {% if filtered %}<a class="reset" href="{{url_for('dashboard',case=case.id,_anchor='events')}}">Clear all</a>{% endif %}
+  </form>
+  {% if args.ip or args.user %}<p class="pivot">Showing events for {{ args.ip or args.user }}</p>{% endif %}
+  <div class="scroll">
     <table>
       <thead>
-        <tr>
-          <th>ID</th><th>Time</th><th>Type</th><th>User</th><th>IP</th>
-          <th>Process</th><th>File</th><th>Attack type</th><th>Risk</th><th>Severity</th><th>Event</th>
-        </tr>
+        <tr><th>Severity</th><th>Risk</th><th>Detection</th><th>Time (UTC)</th><th>Source IP</th><th>User</th><th>Event</th><th aria-label="Inspect"></th></tr>
       </thead>
       <tbody>
-        {% for l in logs %}
-        <tr>
-          <td>{{ l.id }}</td>
-          <td>{{ l.timestamp }}</td>
-          <td>{{ l.log_type }}</td>
-          <td>{{ l.user }}</td>
-          <td>{{ l.ip }}</td>
-          <td>{{ l.process }}</td>
-          <td>{{ l.file }}</td>
-          <td>{{ l.attack_type }}</td>
-          <td>{{ l.risk_score }}</td>
-          <td><span class="sev {{ l.severity }}">{{ l.severity }}</span></td>
-          <td class="event">{{ l.event }}</td>
+        {% for event in events %}
+        <tr data-open="event-{{event.id}}">
+          <td><span class="severity {{event.severity}}">{{event.severity}}</span></td>
+          <td><b class="score">{{event.risk_score}}</b></td>
+          <td class="detection">{{event.attack_type}} {% if event.ml_flag and event.attack_type!='Model outlier' %}<span title="Model outlier" class="spark">{{icon('spark',15)}}</span>{% endif %}</td>
+          <td class="mono">{{ (event.timestamp or '—')[:19] }}</td>
+          <td class="mono"><span class="clip">{{event.ip or '—'}}</span></td>
+          <td><span class="clip">{{event.user or '—'}}</span></td>
+          <td class="message"><span class="clip">{{event.event}}</span></td>
+          <td><button class="square" aria-label="Inspect event {{event.id}}">{{icon('right',16)}}</button></td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
-</body>
-</html>
+  {% if not events %}<div class="empty">No events match these filters. <a href="{{url_for('dashboard',case=case.id,_anchor='events')}}">Clear filters</a></div>
+  {% else %}
+  <div class="pagination">
+    <span>{{offset+1}}–{{offset+events|length}} of {{total}} events</span>
+    <div class="inline">
+      {% if page>1 %}<a class="square" aria-label="Previous page" href="{{link(page=page-1,_anchor='events')}}">{{icon('back',16)}}</a>{% endif %}
+      Page {{page}} of {{pages}}
+      {% if page<pages %}<a class="square" aria-label="Next page" href="{{link(page=page+1,_anchor='events')}}">{{icon('arrow',16)}}</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+</section>
+{% for event in events %}
+<dialog id="event-{{event.id}}" class="drawer" aria-labelledby="heading-{{event.id}}">
+  <div class="section-title"><h2 id="heading-{{event.id}}">Event #{{event.id}}</h2><button data-close autofocus class="square" aria-label="Close">{{icon("close")}}</button></div>
+  <div class="risk-line"><span class="severity {{event.severity}}">{{event.severity}}</span><b>Risk {{event.risk_score}} / 100</b></div>
+  <p class="full-message">{{event.event}}</p>
+  <h3>Score breakdown</h3>
+  {% if event.ml_flag is none %}<p>This score was saved before rule explanations were available.</p>
+  {% else %}
+    <div class="rule"><b>Starting score</b><b>10</b></div>
+    {% for reason in event.reasons %}
+    <div class="rule"><div><b>{{reason.name}}</b><p>{{reason.detail}}</p></div><b>+{{reason.points}}</b></div>
+    {% endfor %}
+    {% if event.risk_score==100 %}<p>Scores are capped at 100.</p>{% endif %}
+  {% endif %}
+  <h3>Event details</h3>
+  <dl>
+    {% for key,title in [('timestamp','Time (UTC)'),('filename','Log file'),('record_no','Record'),('log_type','Type'),('event_id','Event ID'),('source','Host'),('user','User'),('ip','Source IP'),('process','Process'),('file','File')] if event[key] %}
+    <dt>{{title}}</dt><dd>
+      {% if key in ['ip','user'] and event[key]|length<=255 %}<a href="{{url_for('dashboard',case=case.id,_anchor='events',**{key:event[key]})}}" title="Find all events for {{event[key]}}">{{event[key]}} {{icon('search',13)}}</a>
+      {% else %}{{event[key]}}{% endif %}
+    </dd>
+    {% endfor %}
+  </dl>
+  <h3>Source record</h3><pre>{{event.raw}}</pre>
+</dialog>
+{% endfor %}
+{% endblock %}

@@ -1,4 +1,4 @@
-flask
-pandas
-scikit-learn
-python-evtx
+Flask>=3.1,<4
+scikit-learn>=1.6,<2
+python-evtx>=0.8,<1
+defusedxml>=0.7,<1

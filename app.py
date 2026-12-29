@@ -1,259 +1,262 @@
-from flask import Flask, render_template, request, redirect, send_file
-import sqlite3, os, re, json
-import pandas as pd
-from datetime import datetime
-from sklearn.ensemble import IsolationForest
+"""AI Log Investigation System — loopback-only Flask entry point."""
 
-# EVTX
-try:
-    import Evtx.Evtx as evtx
-except:
-    evtx = None
+import csv
+import hmac
+import io
+import json
+import logging
+import os
+import secrets
+from pathlib import Path
 
-# ---------------- CONFIG ----------------
-app = Flask(__name__)
-UPLOAD_FOLDER = "uploads"
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-DB = "database.db"
+from flask import (
+    Flask,
+    Response,
+    abort,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    stream_with_context,
+    url_for,
+)
 
-# ---------------- DATABASE ----------------
-def init_db():
-    conn = sqlite3.connect(DB)
-    cur = conn.cursor()
-    cur.execute("""
-    CREATE TABLE IF NOT EXISTS logs(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        timestamp TEXT,
-        log_type TEXT,
-        source TEXT,
-        user TEXT,
-        ip TEXT,
-        process TEXT,
-        file TEXT,
-        event TEXT,
-        raw TEXT,
-        anomaly INTEGER,
-        risk_score INTEGER,
-        severity TEXT,
-        attack_type TEXT
-    )""")
-    conn.commit(); conn.close()
+from investigator.analysis import SEVERITIES, severity
+from investigator.overview import overview
+from investigator.parsing import EXTENSIONS, InvalidLog
+from investigator.storage import (
+    COLUMNS,
+    PAGE_SIZE,
+    SORTS,
+    close_db,
+    db,
+    history,
+    init_db,
+    save_investigation,
+    selection,
+)
 
-init_db()
+BASE = Path(__file__).resolve().parent
+MAX_BYTES = 10 * 1024 * 1024
 
-# ---------------- LOG TYPE ----------------
-def detect_log_type(text):
-    t = text.lower()
-    if "eventid" in t or "microsoft-windows" in t:
-        return "windows"
-    if re.match(r"^[A-Z][a-z]{2}\s+\d+", text):
-        return "linux"
-    if "android" in t or "ios" in t:
-        return "mobile"
-    if text.strip().startswith("{"):
-        return "json"
-    if "," in text and len(text.split(",")) > 5:
-        return "csv"
-    return "generic"
 
-# ---------------- UNIVERSAL FIELD EXTRACTION ----------------
-def extract_entities(line):
-    r = {
-        "timestamp": "",
-        "log_type": detect_log_type(line),
-        "source": "",
-        "user": "",
-        "ip": "",
-        "process": "",
-        "file": "",
-        "event": line.strip(),
-        "raw": line.strip()
+def filters():
+    result = {
+        key: request.args.get(key, "").strip()[:255]
+        for key in (
+            "q",
+            "severity",
+            "ip",
+            "user",
+            "filename",
+            "detection",
+            "sort",
+            "outliers",
+            "alerts",
+        )
     }
+    if result["sort"] not in SORTS:
+        result["sort"] = "risk"
+    return result
 
-    ts = re.search(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}", line)
-    if ts: r["timestamp"] = ts.group()
 
-    ip = re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", line)
-    if ip: r["ip"] = ip.group()
+def current_case():
+    case_id = request.args.get("case", type=int)
+    if "case" in request.args:
+        if not case_id or not 0 < case_id < 2**63:
+            abort(404)
+        row = db().execute("SELECT * FROM investigations WHERE id=?", (case_id,)).fetchone()
+        if not row:
+            abort(404)
+        return row
+    return db().execute("SELECT * FROM investigations ORDER BY id DESC LIMIT 1").fetchone()
 
-    user = re.search(r"(user|account|login|uid)[=: ]+([a-zA-Z0-9_.-]+)", line, re.I)
-    if user: r["user"] = user.group(2)
 
-    proc = re.search(r"\b([a-zA-Z0-9_-]+\.exe|sshd|powershell|cmd|python|java)\b", line, re.I)
-    if proc: r["process"] = proc.group()
+def reports(query, values, as_json):
+    fields = ("id", "case_id", *COLUMNS)
+    rows = db().execute(f"SELECT {','.join(fields)} {query}", values)
+    if as_json:
+        yield "["
+        for i, row in enumerate(rows):
+            item = dict(row)
+            item["reasons"] = json.loads(item["reasons"])
+            yield ("," if i else "") + json.dumps(item, ensure_ascii=False)
+        yield "]"
+    else:
+        buffer = io.StringIO(newline="")
+        writer = csv.writer(buffer)
+        yield "\ufeff"
+        writer.writerow(fields)
+        yield buffer.getvalue()
+        for row in rows:
+            buffer.seek(0)
+            buffer.truncate()
+            writer.writerow(csv_value(value) for value in row)
+            yield buffer.getvalue()
 
-    file = re.search(r"\S+\.(exe|apk|ps1|dll|sh|zip)", line, re.I)
-    if file: r["file"] = file.group()
 
-    host = re.search(r"\b[a-zA-Z][a-zA-Z0-9\-]{3,20}\b", line)
-    if host: r["source"] = host.group()
+def csv_value(value):
+    if isinstance(value, str) and value.lstrip().startswith(
+        ("=", "+", "-", "@", "＝", "＋", "－", "＠")
+    ):
+        return "'" + value
+    return value
 
-    return r
 
-# ---------------- PARSERS ----------------
-def parse_log(file_path):
-    rows = []
+def create_app(config=None):
+    app = Flask(__name__)
+    app.config.update(
+        DATABASE=os.environ.get("LOG_DB", str(BASE / "database.db")),
+        SECRET_KEY=secrets.token_bytes(32),
+        MAX_CONTENT_LENGTH=MAX_BYTES + 128 * 1024,
+        MAX_FORM_PARTS=16,
+        SESSION_COOKIE_SAMESITE="Strict",
+        SESSION_COOKIE_NAME="investigation_session",
+        TRUSTED_HOSTS=["127.0.0.1", "localhost", "[::1]"],
+    )
+    app.config.update(config or {})
+    app.teardown_appcontext(close_db)
+    with app.app_context():
+        init_db()
+    app.jinja_env.globals.update(severity=severity, levels=SEVERITIES, extensions=EXTENSIONS)
 
-    # ---- EVTX ----
-    if file_path.lower().endswith(".evtx") and evtx:
-        with evtx.Evtx(file_path) as log:
-            for rec in log.records():
-                rows.append(extract_entities(rec.xml()))
-        return pd.DataFrame(rows)
+    @app.before_request
+    def protect_changes():
+        if request.method == "POST":
+            stored = session.get("csrf", "")
+            supplied = request.form.get("csrf", "")
+            if not stored or not hmac.compare_digest(stored.encode(), supplied.encode()):
+                return home("This form expired. Reload and try again.", 400)
+        session.setdefault("csrf", secrets.token_hex(24))
 
-    # ---- JSON ----
-    if file_path.lower().endswith(".json"):
-        data = json.load(open(file_path, errors="ignore"))
-        if isinstance(data, dict): data = [data]
-        for d in data:
-            rows.append(extract_entities(json.dumps(d)))
-        return pd.DataFrame(rows)
+    @app.after_request
+    def headers(response):
+        response.headers.update(
+            {
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Referrer-Policy": "no-referrer",
+                "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+            }
+        )
+        return response
 
-    # ---- CSV ----
-    if file_path.lower().endswith(".csv"):
-        df = pd.read_csv(file_path, dtype=str).fillna("")
-        for _, r in df.iterrows():
-            rows.append(extract_entities(" ".join(r.astype(str))))
-        return pd.DataFrame(rows)
+    def home(error=None, status=200):
+        return render_template("index.html", cases=history(), error=error), status
 
-    # ---- TEXT (Linux, Windows, Mobile logs) ----
-    with open(file_path, errors="ignore") as f:
-        for l in f:
-            if l.strip():
-                rows.append(extract_entities(l))
-    return pd.DataFrame(rows)
+    @app.errorhandler(413)
+    def too_large(_error):
+        return home("Choose up to 10 files totaling 10 MB or less.", 413)
 
-# ---------------- SAVE ----------------
-def save_logs(df):
-    df["anomaly"] = 0
-    df["risk_score"] = 0
-    df["severity"] = "Low"
-    df["attack_type"] = "Normal"
-    conn = sqlite3.connect(DB)
-    df.to_sql("logs", conn, if_exists="append", index=False)
-    conn.close()
+    @app.errorhandler(404)
+    def missing(_error):
+        return home("This page or investigation is no longer available.", 404)
 
-# ---------------- CORRELATION + AI ENGINE ----------------
-def detect_anomalies():
-    conn = sqlite3.connect(DB)
-    df = pd.read_sql("SELECT * FROM logs", conn)
-    conn.close()
-
-    if len(df) < 10:
-        return
-
-    # ---------- BRUTE FORCE CORRELATION ----------
-    fail_words = ["failed password", "login failed", "authentication failure", "invalid password"]
-    df["is_fail"] = df["raw"].str.lower().str.contains("|".join(fail_words))
-
-    ip_fail = df.groupby("ip")["is_fail"].sum()
-    user_fail = df.groupby("user")["is_fail"].sum()
-
-    risk = []
-    attack = []
-
-    for _, r in df.iterrows():
-        score = 10
-        atk = "Normal"
-        text = r["raw"].lower()
-
-        # Brute force detection
-        if r["is_fail"] and ip_fail.get(r["ip"],0) >= 5:
-            score += 40
-            atk = "Brute Force"
-
-        if r["is_fail"] and ip_fail.get(r["ip"],0) >= 10:
-            score += 30
-            atk = "Brute Force"
-
-        if "accepted password" in text and ip_fail.get(r["ip"],0) >= 5:
-            score += 50
-            atk = "Account Compromise"
-
-        # Malware indicators
-        if r["file"].endswith(("exe","apk","ps1","dll")):
-            score += 30
-            atk = "Malware Activity"
-
-        # Privilege abuse
-        if "sudo" in text and "failed" in text:
-            score += 25
-            atk = "Privilege Abuse"
-
-        risk.append(min(score,100))
-        attack.append(atk)
-
-    df["risk_score"] = risk
-    df["attack_type"] = attack
-
-    # ---------- AI BEHAVIOR ANOMALY ----------
-    df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce")
-    df["hour"] = df["timestamp"].dt.hour.fillna(0)
-    df["ip_code"] = df["ip"].astype("category").cat.codes
-    df["user_code"] = df["user"].astype("category").cat.codes
-
-    try:
-        model = IsolationForest(contamination=0.12, random_state=42)
-        preds = model.fit_predict(df[["hour","ip_code","user_code"]])
-        df["ai_score"] = (preds == -1).astype(int) * 20
-        df["risk_score"] = (df["risk_score"] + df["ai_score"]).clip(0,100)
-    except:
-        pass
-
-    # ---------- SEVERITY ----------
-    def sev(x):
-        if x >= 80: return "Critical"
-        if x >= 60: return "High"
-        if x >= 40: return "Medium"
-        return "Low"
-
-    df["severity"] = df["risk_score"].apply(sev)
-    df["anomaly"] = df["severity"].isin(["High","Critical"]).astype(int)
-
-    # ---------- UPDATE DB ----------
-    conn = sqlite3.connect(DB)
-    cur = conn.cursor()
-    for _, r in df.iterrows():
-        cur.execute("""
-        UPDATE logs SET anomaly=?, risk_score=?, severity=?, attack_type=?
-        WHERE id=?""",
-        (int(r.anomaly), int(r.risk_score), r.severity, r.attack_type, int(r.id)))
-    conn.commit(); conn.close()
-
-# ---------------- ROUTES ----------------
-@app.route("/", methods=["GET","POST"])
-def index():
-    if request.method == "POST":
-        f = request.files["logfile"]
-        path = os.path.join(UPLOAD_FOLDER, f.filename)
-        f.save(path)
+    def import_files(files, sample=False):
         try:
-            df = parse_log(path)
-            if df.empty:
-                return "No valid logs detected."
-            save_logs(df)
-            detect_anomalies()
-        except Exception as e:
-            return f"Parsing Error: {str(e)}"
-        return redirect("/dashboard")
-    return render_template("index.html")
+            case_id, created = save_investigation(files, sample)
+        except InvalidLog as exc:
+            return home(str(exc), 400)
+        if not created and not sample:
+            flash("These files were already imported. Opened the existing investigation.")
+        return redirect(url_for("dashboard", case=case_id), code=303)
 
-@app.route("/dashboard")
-def dashboard():
-    conn = sqlite3.connect(DB)
-    df = pd.read_sql("SELECT * FROM logs ORDER BY id DESC", conn)
-    conn.close()
-    return render_template("dashboard.html", logs=df.to_dict("records"))
+    @app.route("/", methods=["GET", "POST"])
+    def index():
+        if request.method == "GET":
+            return home()
+        files = []
+        names = set()
+        size = 0
+        for upload in request.files.getlist("logfile"):
+            name = (upload.filename or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+            if not name or len(name) > 180 or not name.isprintable():
+                return home("Choose a log file with a readable name up to 180 characters.", 400)
+            if name.casefold() in names:
+                return home("Each file in an investigation needs a distinct name.", 400)
+            names.add(name.casefold())
+            content = upload.read()
+            size += len(content)
+            if size > MAX_BYTES:
+                abort(413)
+            files.append((name, content))
+        return import_files(files)
 
-@app.route("/export")
-def export():
-    conn = sqlite3.connect(DB)
-    df = pd.read_sql("SELECT * FROM logs", conn)
-    conn.close()
-    file = "ai_log_report.csv"
-    df.to_csv(file, index=False)
-    return send_file(file, as_attachment=True)
+    @app.post("/sample")
+    def sample():
+        example = BASE / "examples" / "gateway.jsonl"
+        return import_files([(example.name, example.read_bytes())], sample=True)
 
-# ----------------
+    @app.post("/investigations/<int:case_id>/delete")
+    def delete(case_id):
+        if case_id >= 2**63 or request.form.get("confirm") != str(case_id):
+            abort(400)
+        with db() as conn:
+            if not conn.execute("DELETE FROM investigations WHERE id=?", (case_id,)).rowcount:
+                abort(404)
+        flash("Investigation deleted.")
+        return redirect(url_for("index"), code=303)
+
+    @app.get("/rules")
+    def rules():
+        return render_template("rules.html")
+
+    @app.get("/dashboard")
+    def dashboard():
+        case = current_case()
+        if not case:
+            return redirect(url_for("index"))
+        args = filters()
+        query, values = selection(case["id"], args)
+        total = db().execute(f"SELECT COUNT(*) {query}", values).fetchone()[0]
+        pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+        page = max(1, min(pages, request.args.get("page", 1, type=int)))
+        offset = (page - 1) * PAGE_SIZE
+        rows = db().execute(f"SELECT * {query} LIMIT ? OFFSET ?", [*values, PAGE_SIZE, offset])
+        events = [{**row, "reasons": json.loads(row["reasons"])} for row in rows]
+
+        def link(endpoint="dashboard", **changes):
+            params = {**args, "case": case["id"], **changes}
+            return url_for(endpoint, **{k: v for k, v in params.items() if v})
+
+        return render_template(
+            "dashboard.html",
+            case=case,
+            stats=overview(case["id"]),
+            args=args,
+            total=total,
+            page=page,
+            pages=pages,
+            offset=offset,
+            events=events,
+            link=link,
+            filtered=any(v for k, v in args.items() if k != "sort"),
+        )
+
+    @app.get("/export")
+    def export():
+        case = current_case()
+        if not case:
+            abort(404)
+        ext = request.args.get("format", "csv")
+        if ext not in {"json", "csv"}:
+            abort(400)
+        query, values = selection(case["id"], filters())
+        mime = "application/json" if ext == "json" else "text/csv"
+        return Response(
+            stream_with_context(reports(query, values, ext == "json")),
+            mimetype=mime,
+            headers={
+                "Content-Disposition": f"attachment; filename=investigation-{case['id']}.{ext}"
+            },
+        )
+
+    return app
+
+
 if __name__ == "__main__":
-    app.run(debug=True)
+    # URLs can contain search terms, account names and IPs.
+    logging.getLogger("werkzeug").setLevel(logging.WARNING)
+    print("Open http://127.0.0.1:5000 in your browser. Press Ctrl+C to stop.", flush=True)
+    create_app().run(host="127.0.0.1", port=5000, debug=False)

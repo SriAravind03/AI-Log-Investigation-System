@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Detection rules{% endblock %}
+{% block content %}
+<div class="page-title"><div><h1>Detection rules</h1>
+<p>Each event starts at 10 points. Matching rules add up to a maximum score of 100.</p></div>
+<a class="button" href="/">{{icon('back')}}Investigations</a></div>
+<div class="rules">
+  <section class="panel">
+    <h2>Risk scoring</h2>
+    {% for name,points,explanation in [
+      ('Failed login','10','A failed sign-in, including Windows event 4625.'),
+      ('Repeated failures','40 or 60','Five failures from one IP in 10 minutes add 40 points to the fifth and subsequent failures. At ten failures the bonus rises to 60.'),
+      ('Login after failures','70','A successful sign-in follows at least five failures for the same IP and account in 10 minutes. This includes Windows event 4624. Verify the sign-in with the account owner.'),
+      ('Executable file','30','A file ending in .exe, .apk, .ps1 or .dll appears in the record. Legitimate software can also match.'),
+      ('Privilege failure','30','A sudo operation was denied or failed.'),
+      ('Model outlier','20','Isolation Forest checks the hour, IP and account frequency, and login failure status. At most 10% of events qualify. Their scores must fall below −0.60, and ties at the cutoff are excluded.')
+    ] %}
+    <div class="rule"><div><h3>{{name}}</h3><p>{{explanation}}</p></div><b>+{{points}}</b></div>
+    {% endfor %}
+  </section>
+  <aside>
+    <section class="panel">
+      <h2>Severity</h2>
+      {% for name,score in [('Critical','80–100'),('High','60–79'),('Medium','40–59'),('Low','0–39')] %}
+      <div class="level"><span class="severity {{name}}">{{name}}</span><b>{{score}}</b></div>
+      {% endfor %}
+    </section>
+    <section class="panel prose">
+      <h2>Reading the results</h2>
+      <p>Rules run on every import. The model needs at least 10 events with some variation. Check flagged events against other evidence before drawing conclusions.</p>
+      <p>Times are shown in UTC. Local times without an offset are treated as UTC. Syslog dates without a year use the current UTC year.</p>
+      <p>Undated records use the previous 20 positions in the same file. They never mix with dated events. Missing IPs are excluded from correlations.</p>
+    </section>
+  </aside>
+</div>
+{% endblock %}
