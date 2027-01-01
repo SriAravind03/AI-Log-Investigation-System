@@ -1,0 +1,11 @@
+services:
+  loglens:
+    build: .
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - loglens-data:/data
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  loglens-data:

@@ -24,6 +24,14 @@ class InvalidLog(ValueError):
 
 ISO = re.compile(r"\b\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?")
 SYSLOG = re.compile(r"^(?:<\d+>)?([A-Z][a-z]{2}\s+\d{1,2}\s+\d\d:\d\d:\d\d)\s+(\S+)")
+# ISO-prefixed syslog with a host and a service. Do not take the service
+# itself as a host in lines such as "2026-... sshd Accepted password ...".
+ISO_HOST = re.compile(
+    r"^(?:<\d+>)?(?:1 )?"
+    + ISO.pattern
+    + r"\s+([\w.-]+)\s+(?:(?:sshd|sudo|systemd|kernel|login|su)\b|[\w.-]+(?:\[\d+\])?:)",
+    re.I,
+)
 ADDRESS = re.compile(
     r"(?<![\w:.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])|(?<![\w:])[0-9a-fA-F]{0,4}:[0-9a-fA-F:.]{1,44}(?![\w:])"
 )
@@ -111,8 +119,17 @@ def event_from(raw, fields=None, kind=""):
             or first(ISO, message),
             syslog,
         ),
-        source=get("host", "hostname", "computer", "source", "device")
-        or (syslog[2] if syslog else ""),
+        source=get(
+            "destinationhost",
+            "desthost",
+            "dsthost",
+            "host",
+            "hostname",
+            "computer",
+            "device",
+            "source",
+        )
+        or (syslog[2] if syslog else first(ISO_HOST, message, 1)),
         ip=ip,
         user=get(
             "targetusername", "user", "username", "account", "accountname", "uid", "subjectusername"
@@ -246,6 +263,8 @@ def parse_files(files):
             raise InvalidLog("Unsupported file type. Choose a listed log format.")
         start = len(events)
         for number, row in enumerate(records(content, ext), 1):
+            if any("\x00" in str(v) for v in row.values()):
+                raise InvalidLog("Unexpected null character in an event.")
             expanded += len(row["raw"])
             if len(row["raw"]) > MAX_RECORD or expanded > MAX_EXPANDED:
                 raise InvalidLog("Records exceed the size limit. Split the file into smaller logs.")

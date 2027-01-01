@@ -19,3 +19,6 @@ investigation-*.json
 .ruff_cache/
 .pytest_cache/
 .coverage
+*.mmdb
+investigation-*.pdf
+.env.*

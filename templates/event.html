@@ -1,0 +1,25 @@
+{% set ev=selected %}
+<dialog class="drawer" id="details" data-auto data-return="{{link(page=page)}}">
+<div class="row"><div class="eyebrow">Event #{{ev.id}} · {{ev.log_type}}</div><a class="square" href="{{link(page=page)}}" aria-label="Close event">{{icon('close')}}</a></div>
+<h2>{{ev.attack_type}}</h2>
+<div class="flex items-center gap-3">{{badge(ev.severity)}}<b>{{ev.risk_score}} / 100</b>{{badge(ev.review)}}</div>
+<dl>{% for key,label in [('timestamp','Time (UTC)'),('filename','File'),('record_no','Record'),('event_id','Event ID'),('source','Host'),('user','Account'),('ip','Source IP'),('process','Process'),('file','File reference')] %}
+{% if ev[key] %}<dt>{{label}}</dt><dd>{% if key in ['ip','user','source'] %}<a href="{{url_for('dashboard',case=cid,view='explorer',**{key:ev[key]})}}">{{ev[key]}}</a>{% else %}{{ev[key]}}{% endif %}</dd>{% endif %}{% endfor %}</dl>
+<h3>Score breakdown</h3>
+{% if case_policy %}<small>10 base points · Capped at 100</small>{% endif %}
+{% for r in ev.reasons %}<div class="reason"><div class="row"><b>{{r.name}}</b><b>+{{r.points}}</b></div>
+<p>{{r.detail}}</p>
+{% if r.technique %}<small>ATT&amp;CK context · {{r.technique}} · {{techniques[r.name][1]}}</small>{% endif %}</div>
+{% else %}<p>{{'No rules matched.' if case_policy else 'Earlier scoring details unavailable.'}}</p>{% endfor %}
+{% if related %}<h3>Linked failures</h3><small>Up to ten recent matches, including this event if it was a failure.</small>
+{% for item in related %}<a class="period row" href="{{link(event=item.id,page=page)}}">#{{item.id}} · {{item.filename}} / {{item.record_no}} <span>{{item.timestamp or 'Undated'}}</span></a>{% endfor %}{% endif %}
+{% if ev.model_info %}{% set m=ev.model_info %}
+<details><summary>Isolation Forest · {{'Outlier' if ev.ml_flag else 'In range'}}</summary>
+<p>Score {{m.score}} · Cutoff {{m.cutoff}}. Lower scores are more unusual. The comparison uses unrounded scores.</p>
+<p>Model inputs include UTC hour {{m.hour_utc or 'unknown'}}, {{m.ip_count}} events from this IP, {{m.user_count}} for this account and login failure {{'yes' if m.failed else 'no'}}.</p></details>{% endif %}
+<details><summary>Source record</summary><pre>{{ev.raw}}</pre></details>
+<form action="{{review_url}}" method="post">
+{{token()}}<input type="hidden" name="event_id" value="{{ev.id}}"><input type="hidden" name="revision" value="{{ev.revision}}"><input type="hidden" name="view" value="{{view}}">
+<label>Review status<select name="state">{% for s in states %}<option {{'selected' if s==ev.review}}>{{s}}</option>{% endfor %}</select></label>
+<label>Analyst notes<textarea maxlength="2000" name="notes" rows="3">{{ev.comment}}</textarea></label>
+<button class="btn main">Save review</button></form></dialog>

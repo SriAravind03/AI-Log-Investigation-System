@@ -1,36 +1,23 @@
 {% extends "base.html" %}
-{% block title %}Detection rules{% endblock %}
-{% block content %}
-<div class="page-title"><div><h1>Detection rules</h1>
-<p>Each event starts at 10 points. Matching rules add up to a maximum score of 100.</p></div>
-<a class="button" href="/">{{icon('back')}}Investigations</a></div>
-<div class="rules">
-  <section class="panel">
-    <h2>Risk scoring</h2>
-    {% for name,points,explanation in [
-      ('Failed login','10','A failed sign-in, including Windows event 4625.'),
-      ('Repeated failures','40 or 60','Five failures from one IP in 10 minutes add 40 points to the fifth and subsequent failures. At ten failures the bonus rises to 60.'),
-      ('Login after failures','70','A successful sign-in follows at least five failures for the same IP and account in 10 minutes. This includes Windows event 4624. Verify the sign-in with the account owner.'),
-      ('Executable file','30','A file ending in .exe, .apk, .ps1 or .dll appears in the record. Legitimate software can also match.'),
-      ('Privilege failure','30','A sudo operation was denied or failed.'),
-      ('Model outlier','20','Isolation Forest checks the hour, IP and account frequency, and login failure status. At most 10% of events qualify. Their scores must fall below −0.60, and ties at the cutoff are excluded.')
-    ] %}
-    <div class="rule"><div><h3>{{name}}</h3><p>{{explanation}}</p></div><b>+{{points}}</b></div>
-    {% endfor %}
-  </section>
-  <aside>
-    <section class="panel">
-      <h2>Severity</h2>
-      {% for name,score in [('Critical','80–100'),('High','60–79'),('Medium','40–59'),('Low','0–39')] %}
-      <div class="level"><span class="severity {{name}}">{{name}}</span><b>{{score}}</b></div>
-      {% endfor %}
-    </section>
-    <section class="panel prose">
-      <h2>Reading the results</h2>
-      <p>Rules run on every import. The model needs at least 10 events with some variation. Check flagged events against other evidence before drawing conclusions.</p>
-      <p>Times are shown in UTC. Local times without an offset are treated as UTC. Syslog dates without a year use the current UTC year.</p>
-      <p>Undated records use the previous 20 positions in the same file. They never mix with dated events. Missing IPs are excluded from correlations.</p>
-    </section>
-  </aside>
+{% block title %}Detection settings{% endblock %}
+{% block main %}
+<div class="pagehead"><div><h1>Detection settings</h1><p>Changes apply to new imports. Existing cases retain their original scores and settings.</p></div></div>
+<div class="columns">
+<section class="card pad"><h2>Detection thresholds</h2>
+<form method="post" class="settings">{{token()}}
+{% for name,label in [('minutes','Login window in minutes'),('failures','Minimum failed sign-ins'),('high','High alert threshold'),('outlier_weight','Model outlier points')] %}
+<label>{{label}}<small>Allowed {{limits[name][0]}}–{{limits[name][1]}} · Default {{defaults[name]}}</small><input type="number" required name="{{name}}" min="{{limits[name][0]}}" max="{{limits[name][1]}}" value="{{policy[name]}}" data-default="{{defaults[name]}}"></label>
+{% endfor %}
+<div class="row"><button type="button" id="defaults" class="btn">Use defaults</button><button class="btn main">Save settings</button></div></form>
+</section>
+<section class="card pad prose"><h2>How scoring works</h2>
+<p>Start at 10 points. Cap the score at 100. Medium begins at 40, high at {{policy.high}} and critical at 80.</p>
+{% for label,points in [('Failed login','10'),('Repeated failures','40 or 60'),('Login after failures','70'),('Executable file','30'),('Privilege failure','30'),('Model outlier',policy.outlier_weight)] %}
+<div class="row rule"><span>{{label}} {% if label in techniques %}<small class="mono">{{techniques[label][0]}}</small>{% endif %}</span><b>+{{points}}</b></div>{% endfor %}
+<p>Failures group by IP and host. A successful login must also match the account. At twice the failure threshold the repeat bonus increases to 60.</p></section>
 </div>
-{% endblock %}
+<section class="card pad prose"><h2>Interpretation</h2>
+<p>Missing hosts only match other missing hosts. Undated events use the last 20 positions in the same file. The model uses at least ten events with varying inputs. File extensions and ATT&amp;CK references are context for review, never proof of compromise.</p>
+<p>Offline locations · {{'Database configured' if config.GEO_DB else 'Set LOGLENS_MMDB to a local City database to map public IPs.'}}</p>
+<p>AI assistant · {{'Ollama enabled for optional drafts' if config.OLLAMA_MODEL else 'Local evidence summaries. Set LOGLENS_OLLAMA_MODEL for optional drafts.'}}</p>
+{% if changes %}<h3>Recent settings changes</h3>{% for change in changes %}<small>{{change.created}} UTC · {{change.detail}}</small>{% endfor %}{% endif %}</section>{% endblock %}

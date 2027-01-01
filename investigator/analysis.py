@@ -13,15 +13,21 @@ SUCCESS = re.compile(
     r"\b(accepted (?:password|publickey)|(?:login|logon|authentication) (?:successful|succeeded|success)|successful (?:login|logon)|successfully logged on)\b",
     re.I,
 )
-WINDOW = timedelta(minutes=10)
+DEFAULTS = {"minutes": 10, "failures": 5, "high": 60, "outlier_weight": 20}
+# Review context only. A rule match does not confirm a technique.
+TECHNIQUES = {
+    "Repeated failures": ("T1110", "Brute Force"),
+    "Login after failures": ("T1078", "Valid Accounts"),
+    "Privilege failure": ("T1548.003", "Sudo and Sudo Caching"),
+}
 MIN_MODEL_EVENTS = 10
 SEVERITIES = ("Critical", "High", "Medium", "Low")
 
 
-def severity(score):
+def severity(score, high=60):
     if score >= 80:
         return "Critical"
-    if score >= 60:
+    if score >= high:
         return "High"
     return "Medium" if score >= 40 else "Low"
 
@@ -69,12 +75,26 @@ def model_flags(rows):
     # Require a low score in absolute terms and a place in the bottom decile.
     # Strict inequality keeps tied groups from flooding the alert list.
     cutoff = min(-0.60, sorted(scores)[len(scores) // 10])
+    for row, value in zip(rows, scores, strict=True):
+        row["model_info"] = {
+            "score": round(float(value), 6),
+            "cutoff": round(float(cutoff), 6),
+            "ip_count": ips[row["ip"]],
+            "user_count": users[row["user"]],
+            "hour_utc": row["timestamp"][11:13] if row["timestamp"] else None,
+            "failed": row["auth"] == "fail",
+        }
     return [bool(v < cutoff) for v in scores], "Scored"
 
 
-def analyze(rows):
+def analyze(rows, policy=None):
+    rules = {**DEFAULTS, **(policy or {})}
+    minimum = rules["failures"]
+    minutes = rules["minutes"]
+    window = timedelta(minutes=minutes)
     for row in rows:
         row["auth"] = authentication(row)
+        row["model_info"] = {}
     flags, status = model_flags(rows)
     by_ip = defaultdict(deque)
     by_account = defaultdict(deque)
@@ -85,40 +105,55 @@ def analyze(rows):
         user = row["user"].casefold()
         reasons = []
 
-        def add(name, points, detail, items=reasons):
-            items.append(dict(name=name, points=points, detail=detail))
+        def add(name, points, detail, related=(), items=reasons):
+            reason = dict(name=name, points=points, detail=detail)
+            if name in TECHNIQUES:
+                reason["technique"] = TECHNIQUES[name][0]
+            if related:
+                # Use a bounded list of import positions, never quadratic copies of history.
+                from itertools import islice
+
+                reason["records"] = list(reversed([r[1] for r in islice(reversed(related), 10)]))
+            items.append(reason)
 
         if row["timestamp"]:
             now = datetime.fromisoformat(row["timestamp"])
-            cutoff = now - WINDOW if now >= datetime.min + WINDOW else datetime.min
+            cutoff = now - window if now >= datetime.min + window else datetime.min
             key = ("", ip)
-            scope = "within 10 minutes"
+            scope = f"within {minutes} min"
         else:
             now = row["record_no"]
             cutoff = now - 20
             key = (row["filename"], ip)
             scope = "within 20 record positions in this file (no timestamp)"
         if row["auth"] and ip:
+            host = row["source"].casefold().rstrip(".")
+            # Unknown hosts never join a known destination. Retain the v1
+            # behavior when neither event carries a host and state the limitation.
+            key = (*key, host)
+            scope += f" on {row['source'][:128]}" if host else " (destination unknown)"
             sources = by_ip[key]
             accounts = by_account[(key, user)]
             for queue in (sources, accounts):
-                while queue and queue[0] < cutoff:
+                while queue and queue[0][0] < cutoff:
                     queue.popleft()
             if row["auth"] == "fail":
-                sources.append(now)
+                sources.append((now, index + 1))
                 if user:
-                    accounts.append(now)
-                if len(sources) >= 5:
+                    accounts.append((now, index + 1))
+                if len(sources) >= minimum:
                     add(
                         "Repeated failures",
-                        60 if len(sources) >= 10 else 40,
+                        60 if len(sources) >= minimum * 2 else 40,
                         f"{len(sources)} failed logins from this IP {scope}.",
+                        sources,
                     )
-            elif user and len(accounts) >= 5:
+            elif user and len(accounts) >= minimum:
                 add(
                     "Login after failures",
                     70,
                     f"Successful login after {len(accounts)} failures for this account and IP {scope}. Verify the sign-in.",
+                    accounts,
                 )
                 accounts.clear()
 
@@ -137,15 +172,16 @@ def analyze(rows):
         if flags[index]:
             add(
                 "Model outlier",
-                20,
+                rules["outlier_weight"],
                 "Isolation Forest flagged this combination of hour, IP and account frequency, and login outcome.",
             )
         score = min(100, 10 + sum(item["points"] for item in reasons))
         main = max(reasons, key=lambda item: item["points"])["name"] if reasons else "Routine"
         row.update(
+            position=index + 1,
             risk_score=score,
-            severity=severity(score),
-            anomaly=int(score >= 60),
+            severity=severity(score, rules["high"]),
+            anomaly=int(score >= rules["high"]),
             attack_type=main,
             reasons=reasons,
             ml_flag=int(flags[index]),

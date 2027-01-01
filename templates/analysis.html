@@ -1,0 +1,37 @@
+{% if view=='assistant' %}
+<div class="columns reverse"><section class="card pad">
+<div class="eyebrow">Evidence questions</div>
+{% for k,q in questions.items() %}<a class="prompt {{'chosen' if k==topic}}" href="{{link(topic=k)}}">{{q}}{{icon('right',16)}}</a>{% endfor %}
+<p>Answers come from saved case data. Use them as leads for review.</p></section>
+<section class="card pad prose">
+<div class="eyebrow flex items-center gap-2">{{icon('spark')}} Local analysis</div><h2>{{questions[topic]}}</h2>
+<p>{{answer}}</p>
+{% for r in refs %}<a class="result" href="{{link(topic=topic,event=r.id)}}"><div class="row"><b>#{{r.id}} · {{r.attack_type}}</b>{{badge(r.severity)}}</div>
+<small>{{r.user or 'Unknown'}} · {{r.source or 'No host'}} · {{r.timestamp or 'Undated'}}</small>
+{% if topic=='model' and r.model_info %}Model score {{r.model_info.score}} · Cutoff {{r.model_info.cutoff}} · IP count {{r.model_info.ip_count}} · Account count {{r.model_info.user_count}}
+{% elif r.reasons %}{{r.reasons[0].detail}}{% else %}{{(r.event or '')[:140]}}{% endif %}</a>
+{% else %}<div class="empty">No matching records in this case.</div>{% endfor %}</section></div>
+<section class="card pad prose"><h2>Optional Ollama draft</h2>
+{% if config.OLLAMA_MODEL %}<p>Send numeric case totals to {{config.OLLAMA_MODEL}} on this computer. No log text or notes are included. Verify generated claims before use.</p>
+<form id="draft" method="post" action="{{url_for('local_draft',case=cid)}}">{{token()}}<button class="btn">Generate draft</button></form><p role="status" id="answer"></p>
+{% else %}<p>Local evidence answers are enabled. Set LOGLENS_OLLAMA_MODEL to a model installed locally to enable optional generated summaries.</p>{% endif %}</section>
+{% elif view=='reports' %}
+<div class="columns"><section class="card pad prose"><h2>Case report</h2>
+<p>Export the executive summary, your conclusion, the first 12 alerts in time order and the evidence manifest. Use CSV or JSON for all events.</p>
+<div class="flex items-center gap-2 flex-wrap"><a href="{{pdf}}" class="btn main">{{icon('file')}} PDF report</a><a class="btn" href="{{url_for('export',case=cid)}}">CSV</a><a class="btn" href="{{url_for('export',case=cid,format='json')}}">JSON</a></div>
+<h3>Analyst conclusion</h3><p class="preserve">{{case.notes or 'No conclusion yet. Use Review case to add one.'}}</p>
+{% if case_policy %}<h3>Saved thresholds</h3><p>{{case_policy.failures}} failures in {{case_policy.minutes}} min · High at {{case_policy.high}} · Model bonus {{case_policy.outlier_weight}}</p>{% endif %}</section>
+<section class="card pad prose"><h2>Evidence integrity</h2><p>Compare the original file with its import-time SHA-256 digest. A match confirms identical bytes.</p>
+{% for f in manifest %}<b>{{f.filename}} · {{f.size}} bytes</b><pre>{{f.sha256}}</pre>{% else %}<p>Original file digests unavailable for this legacy investigation.</p>{% endfor %}
+{% if manifest %}<form action="{{url_for('verify',case_id=cid)}}" method="post" enctype="multipart/form-data">{{token()}}<label>Original file<input name="evidence" type="file" required></label><button class="btn">Verify file</button></form>{% endif %}</section></div>
+<section class="card pad prose"><h2>Case history</h2><small>Latest 100 actions · UTC</small>{% for r in actions %}<div class="audit"><time>{{r.created}}</time><b>{{r.action}}</b><span class="preserve">{{r.detail}}</span></div>{% else %}<p>No recorded actions.</p>{% endfor %}</section>
+{% elif view=='locations' %}
+<section class="card pad prose"><div class="row"><h2>Source locations</h2><span class="sample">{{'Simulated locations' if case.sample else 'Offline lookup'}}</span></div>
+<p>{{'This sample assigns fictional cities to documentation IPs to demonstrate the map.' if case.sample else 'Coordinates are approximate and cannot establish who made a connection. Private addresses have no public location.'}}</p>
+{% if warning %}<div class="notice error">{{warning}}</div>{% elif not config.GEO_DB and not case.sample %}<p>No local City database configured. See Detection settings to enable mapping.</p>{% endif %}
+<script id="points" type="application/json">{{points|tojson}}</script>
+<svg class="world" viewBox="0 0 360 180" aria-label="Map of source IP locations" data-href="{{go('explorer')}}"><image href="/static/world.svg" width="360" height="180"/></svg>
+<p id="pointinfo" aria-live="polite">Select an IP to view its events.</p>
+<input type="search" id="find-ip" placeholder="Filter by IP or location" aria-label="Filter IP list">
+<div id="iprows" class="iprows" data-href="{{go('explorer')}}"></div><button class="btn" id="more" hidden>Show more</button></section>
+{% endif %}

@@ -1,64 +1,25 @@
 {% extends "base.html" %}
-{% block content %}
-<div class="page-title">
-  <div>
-    <h1>Investigations</h1>
-    <p>Analyze security logs and review suspicious activity.</p>
-  </div>
-  <form action="/sample" method="post" class="analyze">{{ token() }}
-    <button class="button">{{ icon('beaker') }}Open sample</button>
-  </form>
-</div>
-<form action="/" method="post" enctype="multipart/form-data" id="upload" class="panel upload analyze">
-  {{ token() }}
-  <div class="drop" id="drop">
-    <div class="intro">
-      <h2 id="file-title">Drop log files here</h2>
-      <p id="file-help" aria-live="polite">Select up to 10 files to analyze together. 10 MB total.</p>
-      <div class="actions">
-        <label class="button primary browse">{{icon('upload')}}<span>Browse files</span>
-          <input type="file" name="logfile" id="files" multiple required accept="{{ extensions|join(',') }}" aria-describedby="file-help">
-        </label>
-        <button class="button primary" id="submit-upload">Analyze logs {{ icon('arrow') }}</button>
-      </div>
-      <div class="formats">{% for ext in ['LOG','TXT','CSV','JSON','JSONL','NDJSON','EVTX'] %}<span>{{ ext }}</span>{% endfor %}</div>
-    </div>
-    <img class="illustration" src="/static/inspect.svg" alt="" width="476" height="268">
-  </div>
+{% block main %}
+<div class="pagehead"><div><h1>Investigations</h1><p>Analyze related logs together. Each investigation has its own timeline and review history.</p></div></div>
+{% if error %}<div class="notice error" role="alert">{{error}}</div>{% endif %}
+<div class="columns import" id="import">
+<form class="card pad" method="post" enctype="multipart/form-data">
+{{token()}}<h2>Import evidence</h2>
+<label class="drop" id="drop">{{icon('upload',30)}}<strong id="filename">Drop logs here or browse files</strong><span>LOG, TXT, CSV, JSON, JSONL, NDJSON or EVTX</span>
+<input type="file" accept="{{extensions|join(',')}}" name="logfile" required multiple></label>
+<div class="row wrap"><small>10 files · 10 MiB total · 25,000 events</small><button class="btn main" id="analyze">Analyze logs {{icon("arrow",16)}}</button></div>
 </form>
-<section class="panel history" aria-labelledby="history-title">
-  <div class="section-title">
-    <h2 id="history-title">Investigation history <span class="count">{{cases|length}}</span></h2>
-    {% if cases %}<label class="search">{{ icon('search',17) }}<input id="history-search" type="search" placeholder="Search investigations" aria-label="Search investigations"></label>{% endif %}
-  </div>
-  {% if cases %}
-  <div class="scroll"><table>
-    <thead><tr><th>Investigation</th><th>Imported (UTC)</th><th>Events</th><th>High or critical</th><th>Peak severity</th><th aria-label="Actions"></th></tr></thead>
-    <tbody>
-      {% for case in cases %}
-      <tr data-title="{{ case.title }}">
-        <td><a class="case-name" href="{{ url_for('dashboard',case=case.id) }}">{{icon('file')}}<strong>{{ case.title }}</strong>{% if case.sample %}<span class="tag">Sample</span>{% endif %}</a></td>
-        <td>{{ case.created or "Previous version" }}</td><td>{{ "{:,}".format(case.total) }}</td><td>{{ case.alerts }}</td>
-        <td><span class="severity {{severity(case.peak)}}">{{ severity(case.peak) }}</span></td>
-        <td><button class="square remove" data-open="delete-{{ case.id }}" aria-label="Delete {{ case.title }}">{{ icon('trash',17) }}</button>
-          <dialog id="delete-{{ case.id }}" aria-labelledby="delete-heading-{{case.id}}">
-            <h2 id="delete-heading-{{case.id}}">Delete this investigation?</h2>
-            <p>This permanently removes {{ case.title }} and all {{ case.total }} events from this workspace.</p>
-            <form class="actions" method="post" action="{{url_for('delete',case_id=case.id)}}">{{ token() }}
-              <button type="button" data-close class="button" autofocus>Cancel</button>
-              <button type="submit" class="button danger" name="confirm" value="{{ case.id }}">Delete investigation</button>
-            </form>
-          </dialog>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table></div>
-  <div class="empty" id="no-history" hidden>No matching investigations.</div>
-  {% else %}
-    <div class="empty"><div class="empty-icon">{{ icon("folder",26) }}</div>
-      <strong>No investigations yet</strong><p>Import logs or open the sample to see your first report.</p>
-    </div>
-  {% endif %}
-</section>
+<section class="card welcome pad"><div class="eyebrow">Guided sample</div>
+<h2>Investigate a login spike</h2><p>Explore 230 synthetic gateway events. Trace repeated failures to a successful login, then record your decision.</p>
+<svg class="signal" viewBox="0 0 360 70" aria-hidden="true">{% for y in [12,16,8,16,10,9,15,29,55,38,18,14,11,20,9,38,29,14,22,20,15,63,54,33,24,13,16,14,48,35,10,16,8,13,9,12] %}<rect x="{{loop.index0*10}}" y="{{68-y}}" width="6" height="{{y}}" rx="3" fill="{{'#ac9dff' if y>26 else '#59558d'}}"/>{% endfor %}</svg>
+<form action="/sample" method="post">{{token()}}<button class="btn">{{icon("beaker")}} Open sample</button></form>
+</section></div>
+<section class="card"><div class="row pad"><h2>Case history</h2><span class="muted">{{cases|length}} saved</span></div>
+{% for item in cases %}<div class="case-row">
+<a class="grow" href="{{url_for('dashboard',case=item.id)}}"><b>#{{item.id}} &nbsp; {{item.title}}</b> {% if item.sample %}<span class="sample">Sample</span>{% endif %}
+<small>{{item.created or 'Legacy'}} · {{item.total}} events · {{item.alerts}} alerts</small></a>
+{{badge(item.status)}}<button class="square" data-open="delete-{{item.id}}" aria-label="Delete investigation {{item.id}}">{{icon("trash")}}</button></div>
+<dialog id="delete-{{item.id}}"><h2>Delete investigation #{{item.id}}?</h2><p>{{item.title}} and its {{item.total}} stored events, decisions, hashes and audit history will be deleted. This cannot be undone.</p>
+<form method="post" action="{{url_for('delete',case_id=item.id)}}" class="row">{{token()}}<button class="btn" type="button" data-close>Cancel</button><button class="btn danger" name="confirm" value="{{item.id}}">Delete investigation</button></form></dialog>
+{% else %}<p class="empty">Import a file or open the sample to create your first case.</p>{% endfor %}</section>
 {% endblock %}

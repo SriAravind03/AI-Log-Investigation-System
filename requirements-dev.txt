@@ -1,0 +1,4 @@
+-r requirements-postgres.txt
+pytest>=8,<10
+pypdf>=5,<8
+ruff>=0.11,<1

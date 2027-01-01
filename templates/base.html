@@ -4,32 +4,45 @@
 {% macro token() -%}
 <input type="hidden" name="csrf" value="{{ session.csrf }}">
 {%- endmacro %}
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>{% block title %}Investigations{% endblock %} · AI Log Investigation System</title>
-  <link rel="icon" href="{{ url_for('static',filename='mark.svg') }}">
-  <link href="{{ url_for('static',filename='app.css') }}" rel="stylesheet">
-  <script defer src="{{ url_for('static',filename='app.js') }}"></script>
-</head>
+{% set sections={'overview':('grid','Overview'),'explorer':('list','Log explorer'),'alerts':('alert','Alerts'),'timeline':('timeline','Timeline'),'locations':('map','IP locations'),'assistant':('spark','AI assistant'),'reports':('file','Reports')} %}
+{% macro go(tab) %}{{url_for('dashboard',case=case.id if case else none,view=tab)}}{% endmacro %}
+{% macro badge(value) %}<span class="pill {{value|lower|replace(' ','-')}}">{{value}}</span>{% endmacro %}
+{% macro edit_case() %}
+<dialog id="case-review"><form method="post" action="{{review_url}}">
+  {{token()}}<input type="hidden" name="revision" value="{{case.revision}}"><input type="hidden" name="view" value="{{view}}">
+  <div class="row"><h2>Update case #{{case.id}}</h2><button class="square" type="button" data-close aria-label="Close">{{icon("close")}}</button></div>
+  <label>Status<select name="state">{% for s in states %}<option {{'selected' if s==case.status}}>{{s}}</option>{% endfor %}</select></label>
+  <label>Analyst conclusion<textarea name="notes" maxlength="2000" rows="6" placeholder="Describe the evidence and your next decision.">{{case.notes}}</textarea></label>
+  <p>This conclusion will appear in the case report.</p>
+  <button class="btn main">Save review</button>
+</form></dialog>
+{% endmacro %}
+<!doctype html><html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}Investigations{% endblock %} · LogLens</title>
+<link rel="icon" href="/static/mark.svg"><link rel="stylesheet" href="/static/vendor/utilities.css"><link rel="stylesheet" href="/static/app.css">
+<script defer src="/static/vendor/chart.js"></script><script defer src="/static/app.js"></script></head>
 <body>
-  <header class="topbar">
-    <div class="wrap nav">
-      <a class="brand" href="/"><img src="/static/mark.svg" alt="" width="34" height="36">LogLens</a>
-      <nav aria-label="Workspace">
-        <a href="/" {% if request.endpoint!='rules' %}aria-current="page"{% endif %}>{{ icon("folder") }}Investigations</a>
-        <a href="/rules" {% if request.endpoint=='rules' %}aria-current="page"{% endif %}>{{ icon("shield") }}Detection rules</a>
-      </nav>
-      <span class="local"><i></i>Local workspace</span>
-    </div>
-  </header>
-  <main class="wrap">
-    {% for msg in get_flashed_messages() %}<p class="notice" role="status">{{ msg }}</p>{% endfor %}
-    {% if error %}<p class="notice error" role="alert">{{ icon('alert') }}{{ error }}</p>{% endif %}
-    {% block content %}{% endblock %}
-  </main>
-  <footer class="wrap"><span>AI Log Investigation System</span><span>{{icon('lock',14)}}Processed locally</span></footer>
-</body>
-</html>
+<a href="#main" class="skip">Skip to content</a>
+<aside id="rail"><a href="/" class="brand"><img src="/static/mark.svg" alt="" width="36" height="36">LogLens<span>2.0</span></a>
+<nav aria-label="Workspace">
+<div class="eyebrow">Workspace</div>
+<a href="/" class="{{'active' if request.endpoint=='index'}}">{{icon("folder")}}Investigations</a>
+{% for key,(glyph,label) in sections.items() %}
+{% if key=='assistant' %}<div class="eyebrow">Analysis</div>{% endif %}
+<a href="{{go(key)}}" class="{{'active' if view==key}}" {% if view==key %}aria-current="page"{% endif %}>{{icon(glyph)}}{{label}}{% if key=='alerts' and stats %}<b class="count">{{stats.alerts}}</b>{% endif %}</a>
+{% endfor %}
+<div class="eyebrow">System</div>
+<a href="/rules" class="{{'active' if request.endpoint=='rules'}}">{{icon("settings")}}Detection settings</a>
+</nav>
+<div class="rail-foot"><div class="local"><i></i>Local workspace</div><small>{{'PostgreSQL' if (config.DATABASE|string).startswith(('postgres://','postgresql://')) else 'SQLite'}} · Single user</small></div>
+</aside>
+<div class="shell"><header class="row">
+<div class="flex items-center gap-3 min-w-0"><button id="menu" class="square" aria-controls="rail" aria-expanded="false" aria-label="Menu">{{icon("menu")}}</button>
+<a href="/" class="crumb">Investigations</a>
+{% if case %}{{icon("right",14)}}<span class="mono muted">#{{'%04d'|format(case.id)}}</span><span class="truncate name">{{case.title}}</span>{% if case.sample %}<span class="sample">Sample</span>{% endif %}
+{% else %}<span class="mobilebrand">LogLens</span>{% endif %}</div>
+<a href="/#import" class="btn main">{{icon('plus',17)}} New investigation</a></header>
+<main id="main">{% for msg in get_flashed_messages() %}<div class="notice" role="status">{{msg}}</div>{% endfor %}
+{% block main %}{% endblock %}</main></div>
+</body></html>

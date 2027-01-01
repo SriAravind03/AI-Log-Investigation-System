@@ -2,3 +2,6 @@ Flask>=3.1,<4
 scikit-learn>=1.6,<2
 python-evtx>=0.8,<1
 defusedxml>=0.7,<1
+reportlab>=4.2,<5
+waitress>=3,<4
+maxminddb>=2.6,<4

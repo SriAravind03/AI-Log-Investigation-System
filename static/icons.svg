@@ -16,4 +16,19 @@
   <symbol id="beaker" viewBox="0 0 24 24"><path d="M8 3h8m-6 0v7L4 19q-1 2 1.5 2h13Q21 21 20 19l-6-9V3M8 14h8"/></symbol>
   <symbol id="search" viewBox="0 0 24 24"><path d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5"/></symbol>
   <symbol id="spark" viewBox="0 0 24 24"><path d="M10 4Q11 12 18 13 11 14 10 22 9 14 2 13 9 12 10 4ZM19 2v6m-3-3h6"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol>
+  <symbol id="list" viewBox="0 0 24 24"><path d="M8 5h13M8 12h13M8 19h13M3 5h.5M3 12h.5M3 19h.5"/></symbol>
+  <symbol id="timeline" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
+  <symbol id="map" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2c6 4 6 16 0 20-6-4-6-16 0-20"/></symbol>
+  <symbol id="settings" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 18h10m4 0h4M3 12h11m4 0h3M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2"/></symbol>
+  <symbol id="database" viewBox="0 0 24 24"><path d="M3 5a9 3 0 0 0 18 0 9 3 0 0 0-18 0v14a9 3 0 0 0 18 0V5M3 12a9 3 0 0 0 18 0"/></symbol>
+  <symbol id="target" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 7v6m0 3v.2"/></symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><path d="M8 8h13v13H8zM16 5V3H3v13h2"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M4 12l5 5 11-11"/></symbol>
+  <symbol id="pencil" viewBox="0 0 24 24"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/></symbol>
+  <symbol id="filter" viewBox="0 0 24 24"><path d="M3 5h18L14 13v6l-4 2v-8z"/></symbol>
+  <symbol id="book" viewBox="0 0 24 24"><path d="M4 20V5q0-2 2-2h14v15H6q-4 1 0 3h14M9 8h7m-7 4h5"/></symbol>
+  <symbol id="history" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h6M12 7v5l3 2"/></symbol>
 </svg>
